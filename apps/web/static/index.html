@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#111315" media="(prefers-color-scheme: dark)" />
+    <title>车来了 · 开放版</title>
+    <meta name="description" content="开源公交客户端：附近线路、公交站点、到站信息与提醒。" />
+    <link rel="stylesheet" href="/app/styles.css" />
+    <link rel="stylesheet" href="/app/account.css" />
+    <script type="importmap">
+      {"imports":{"preact":"/vendor/preact.js","preact/hooks":"/vendor/preact-hooks.js","preact/compat":"/vendor/preact-compat.js"}}
+    </script>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="车来了" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <noscript>此网页需要启用 JavaScript 才能查询公交。</noscript>
+    <script type="module" src="/app/main.js"></script>
+  </body>
+</html>

@@ -28,6 +28,7 @@ public class SearchScreen extends Screen {
     private boolean recommending;
     private boolean placeMode;
     private Models.PlaceSearch lastPlaces;
+    private String lastPlacesCityId;
 
     public SearchScreen(MainActivity host) {
         super(host);
@@ -107,7 +108,7 @@ public class SearchScreen extends Screen {
         }
         if (hint != null) {
             hint.setText(place
-                    ? "搜索地点或公交站，选择后按当前位置推荐直达乘车路线"
+                    ? "搜索公交站可查看经过本站的线路，也可以查询怎么去"
                     : "在 " + app.cityName() + " 的线路表里搜索，离线也能用（首次需联网下载线路表）");
         }
         if (results != null) results.removeAllViews();
@@ -131,10 +132,13 @@ public class SearchScreen extends Screen {
         if (searching || recommending) return;
         searching = true;
         hint.setText("正在搜索「" + kw + "」…");
+        final String cityId = app.cityId();
         if (placeMode) {
             app.run(() -> app.api.searchPlaces(kw), places -> {
                 searching = false;
+                if (!placeMode || !cityId.equals(app.cityId())) return;
                 lastPlaces = places;
+                lastPlacesCityId = cityId;
                 if (places == null || places.count() == 0) {
                     hint.setText("没有找到「" + kw + "」相关的地点或公交站");
                     results.removeAllViews();
@@ -145,11 +149,10 @@ public class SearchScreen extends Screen {
                 renderPlaces(places);
             }, error -> {
                 searching = false;
-                hint.setText("搜索失败：" + friendly(error));
+                if (placeMode && cityId.equals(app.cityId())) hint.setText("搜索失败：" + friendly(error));
             });
             return;
         }
-        final String cityId = app.cityId();
         app.run(() -> app.searchLines(kw, cityId), lines -> {
             searching = false;
             hint.setText("在 " + app.cityName() + " 找到 " + lines.size() + " 条线路");
@@ -184,10 +187,11 @@ public class SearchScreen extends Screen {
             section("公交站");
             for (int i = 0; i < Math.min(12, places.stations.size()); i++) {
                 Models.PlaceStation st = places.stations.get(i);
-                double[] sw = gpsToWgs(st.lat, st.lng, st.gpsType);
-                int dist = Geo.distance(app.lat(), app.lng(), sw[0], sw[1]);
-                String sub = st.stopNum > 0 ? st.stopNum + " 条线路经过" : "公交站";
-                renderPlaceCard(st.sn, sub, dist, "公交站", sw[0], sw[1], st.sn);
+                String gpsType = st.gpsType.isEmpty() ? places.gpsType : st.gpsType;
+                boolean hasPosition = validStationPosition(st.lat, st.lng);
+                double[] sw = hasPosition ? gpsToWgs(st.lat, st.lng, gpsType) : new double[]{0, 0};
+                int dist = hasPosition ? Geo.distance(app.lat(), app.lng(), sw[0], sw[1]) : -1;
+                renderStationCard(st, sw, dist, lastPlacesCityId, hasPosition);
             }
         }
     }
@@ -202,21 +206,66 @@ public class SearchScreen extends Screen {
 
     private void renderPlaceCard(String title, String subtitle, int distance, String kind,
                                  double lat, double lng, String name) {
-        LinearLayout card = Ui.card(host);
+        LinearLayout card = placeCard(title, kind + " · " + subtitle, distance);
         card.setClickable(true);
         Ui.setRipple(card);
         card.setOnClickListener(v -> recommend(new Target(name, lat, lng)));
+    }
+
+    private void renderStationCard(Models.PlaceStation station, double[] wgs, int distance,
+                                   String cityId, boolean hasPosition) {
+        String subtitle = station.stopNum > 0 ? station.stopNum + " 条线路经过" : "公交站";
+        LinearLayout card = placeCard(station.sn, subtitle, distance);
+        if (hasPosition && !station.sId.isEmpty()) {
+            TextView detail = Ui.button(host, "查看本站线路", Ui.ACCENT_DIM, Ui.ACCENT, v -> {
+                if (!cityId.equals(app.cityId())) {
+                    toast("城市已切换，请重新搜索");
+                    return;
+                }
+                host.push(new StationScreen(host, station, cityId, wgs[0], wgs[1]));
+            });
+            addStationAction(card, detail, station.sn);
+        } else {
+            TextView unavailable = Ui.text(host, "该结果暂不能查看站点线路", 12, Ui.MUTED, false);
+            addStationAction(card, unavailable, null);
+        }
+        if (hasPosition) {
+            TextView directions = Ui.button(host, "查怎么去", Ui.SURFACE2, Ui.TEXT,
+                    v -> recommend(new Target(station.sn, wgs[0], wgs[1])));
+            addStationAction(card, directions, station.sn);
+        }
+    }
+
+    private void addStationAction(LinearLayout card, TextView view, String stationName) {
+        if (stationName != null) {
+            view.setMinHeight(Ui.dp(host, 48));
+            view.setContentDescription(view.getText() + "：" + stationName);
+            Ui.setRipple(view);
+        }
+        LinearLayout.LayoutParams lp = Ui.matchWrap();
+        lp.topMargin = Ui.dp(host, 8);
+        card.addView(view, lp);
+    }
+
+    private static boolean validStationPosition(double lat, double lng) {
+        // Models 用 0 表示缺失；不要以当前位置替代目标站坐标。
+        return lat != 0 && lng != 0 && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+    }
+
+    private LinearLayout placeCard(String title, String subtitle, int distance) {
+        LinearLayout card = Ui.card(host);
         LinearLayout top = Ui.row(host);
         top.addView(Ui.text(host, title, 16, Ui.TEXT, true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         if (distance >= 0) top.addView(Ui.chip(host, Geo.formatDistance(distance), Ui.SURFACE2, Ui.MUTED));
         card.addView(top);
-        TextView sub = Ui.text(host, kind + " · " + subtitle, 12, Ui.MUTED, false);
+        TextView sub = Ui.text(host, subtitle, 12, Ui.MUTED, false);
         LinearLayout.LayoutParams lp = Ui.matchWrap();
         lp.topMargin = Ui.dp(host, 4);
         card.addView(sub, lp);
         LinearLayout.LayoutParams clp = Ui.matchWrap();
         clp.bottomMargin = Ui.dp(host, 10);
         results.addView(card, clp);
+        return card;
     }
 
     private void renderLineCard(Models.Line line, String extra) {

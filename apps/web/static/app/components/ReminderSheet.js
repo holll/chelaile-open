@@ -1,0 +1,148 @@
+import { html } from "../html.js";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { useStore } from "../store.js";
+import { BellIcon } from "./Icons.js";
+import { getPushEnvironment, reminderRuleText, reminderStatusText } from "../push.js";
+import { reminderOptionsForOrder } from "../lib/reminderOptions.js";
+export function ReminderSheet({ onClose, lineId, lineName, cityId, direction = 0, station }) {
+    const { reminders, createReminder, cancelReminder, showToast, refreshReminders, pushConfigured } = useStore();
+    // 每次打开或切站都会挂载新面板，旧请求仍可更新列表，但不能再发全局提示。
+    const sheet = useRef(null);
+    const [busyKey, setBusyKey] = useState(null);
+    const [cancelingId, setCancelingId] = useState(null);
+    const [result, setResult] = useState(null);
+    useEffect(() => {
+        void refreshReminders();
+    }, [refreshReminders]);
+    const env = getPushEnvironment();
+    const availableOptions = reminderOptionsForOrder(station.order);
+    const related = reminders.filter((r) => r.cityId === cityId &&
+        r.lineId === lineId &&
+        r.direction === direction &&
+        r.stationOrder === station.order);
+    const handleCreate = async (option) => {
+        if (busyKey)
+            return;
+        setBusyKey(option.key);
+        setResult(null);
+        try {
+            const res = await createReminder({
+                lineId,
+                lineName,
+                cityId,
+                direction,
+                stationName: station.sn,
+                nextStationName: station.nextSn,
+                stationOrder: station.order,
+                advance: option.advance,
+                kind: option.kind
+            });
+            if (!sheet.current || !res)
+                return;
+            setResult({ ...res, key: option.key });
+            showToast(res.mode === "push" ? "已开启后台推送提醒" : "已开启本地提醒");
+        }
+        catch (err) {
+            if (!sheet.current)
+                return;
+            const message = err instanceof Error ? err.message : "设置提醒失败";
+            showToast(message);
+            setResult({ key: option.key, mode: "error", message });
+        }
+        finally {
+            setBusyKey(null);
+        }
+    };
+    const handleCancel = async (record) => {
+        setCancelingId(record.id);
+        try {
+            const ok = await cancelReminder(record);
+            if (sheet.current && ok) {
+                if (record.status === "active") {
+                    setResult((prev) => prev?.key === `${record.kind}-${record.advance}` ? null : prev);
+                }
+                showToast("已取消提醒");
+            }
+        }
+        catch (err) {
+            if (sheet.current)
+                showToast(err instanceof Error ? err.message : "取消提醒失败");
+        }
+        finally {
+            setCancelingId(null);
+        }
+    };
+    return (html `
+      <div class="sheet-mask" onClick=${onClose} />
+      <div ref=${sheet} class="sheet reminder-sheet" role="dialog" aria-label="到站提醒">
+        <div class="sheet-head">
+          <div>
+            <strong>到站提醒</strong>
+            <div class="sheet-sub">
+              ${lineName || "线路"} · ${station.sn}
+            </div>
+          </div>
+          <button onClick=${onClose} style=${{ color: "var(--text-secondary)" }}>
+            关闭
+          </button>
+        </div>
+
+        <div class="sheet-body">
+          ${!pushConfigured ? (html `<div class="sheet-note">后台推送未启用，仅可在应用前台检查到站提醒。</div>`) : env.supported && env.permission !== "denied" ? (html `<div class="sheet-note">
+              后台推送已可用：服务端每 15 秒检查一次车辆位置，应用退到后台也会通知。
+            </div>`) : env.supported && env.permission === "denied" ? (html `<div class="sheet-note">
+              通知权限已被拒绝：设置提醒时会改用本地提醒（仅应用前台有效），请到浏览器或系统设置中允许通知后重试。
+            </div>`) : (html `<div class="sheet-note">
+              当前将使用本地提醒：${env.reason}。应用在前台时每 15 秒检查一次。
+              ${env.isIOS && !env.isStandalone ? " iPhone / iPad 在「添加到主屏幕」并从图标打开后，才支持后台推送。" : ""}
+            </div>`)}
+
+          ${result ? html `<div class=${"sheet-result " + result.mode}>${result.message}</div>` : null}
+
+          <div class="reminder-options">
+            ${availableOptions.map((option) => (html `<button
+                key=${option.key}
+                class="reminder-option"
+                disabled=${busyKey !== null || cancelingId !== null}
+                onClick=${() => void handleCreate(option)}
+              >
+                <span class="ro-icon">
+                  <${BellIcon} size=${18} />
+                </span>
+                <span class="ro-body">
+                  <span class="ro-label">${option.label}</span>
+                  <span class="ro-sub">${option.sub}</span>
+                </span>
+                <span class="ro-action">${busyKey === option.key ? "设置中…" : "›"}</span>
+              </button>`))}
+          </div>
+
+          <div class="sheet-divider" />
+          <div class="reminder-existing">
+            <div class="re-title">该站点的提醒</div>
+            ${related.length === 0 ? (html `<div class="re-empty">还没有设置提醒</div>`) : (related.map((r) => (html `<div class="reminder-row" key=${r.id}>
+                  <div class="rr-body">
+                    <div class="rr-title">
+                      ${reminderRuleText(r)}
+                      <span class=${"rr-badge " + r.status}>${reminderStatusText(r.status)}</span>
+                    </div>
+                    <div class="rr-sub">
+                      ${r.mode === "push" ? "服务端推送" : "本地检查"} · ${r.kind === "alight" ? "下车" : "到站"} · 提前 ${r.advance} 站
+                      ${r.lastError ? " · " + r.lastError : ""}
+                    </div>
+                  </div>
+                  <button
+                    class="rr-action"
+                    disabled=${cancelingId !== null || (r.status === "active" && busyKey === `${r.kind}-${r.advance}`)}
+                    onClick=${() => void handleCancel(r)}
+                  >
+                    ${cancelingId === r.id ? "处理中" : r.status === "active" ? "取消" : "删除"}
+                  </button>
+                </div>`)))}
+          </div>
+
+          <div class="sheet-tip">提醒有效期 90 分钟，触发后自动失效。只有车辆正在接近该站时才会触发。</div>
+        </div>
+      </div>
+    `);
+}

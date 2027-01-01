@@ -1,10 +1,5 @@
-# 依赖
-node_modules/
-
-# 构建产物
-dist/
-*.tsbuildinfo
-.vite/
+# Go 构建产物
+/dist/
 
 # 逆向工作区：样本、反编译产物、工具链（体积大且含上游二进制）
 work/
@@ -32,5 +27,6 @@ coverage/
 apps/android/build/
 apps/android/keystore/
 
-# 服务端本地数据（提醒、VAPID 私钥、签名密钥）
+# 本地服务数据（不要提交）
 /data/
+/chelaile-accounts.db

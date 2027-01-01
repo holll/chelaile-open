@@ -14,18 +14,37 @@ import org.chelaileopen.app.core.Models;
 
 /** 站点详情：经过本站的所有线路与到站时间。 */
 public class StationScreen extends Screen {
-    private final String physicalStId;
+    private String physicalStId;
     private final String stationName;
+    private String detailName;
     private final String cityId;
+    private final String searchStationId;
+    private final double searchLat;
+    private final double searchLng;
     private LinearLayout list;
     private TextView subtitle;
     private boolean loading;
+    private boolean visible;
 
     public StationScreen(MainActivity host, String physicalStId, String stationName, String cityId) {
+        this(host, physicalStId, stationName, cityId, "", 0, 0);
+    }
+
+    public StationScreen(MainActivity host, Models.PlaceStation station, String cityId,
+                         double wgsLat, double wgsLng) {
+        this(host, "", station.sn, cityId, station.sId, wgsLat, wgsLng);
+    }
+
+    private StationScreen(MainActivity host, String physicalStId, String stationName, String cityId,
+                          String searchStationId, double searchLat, double searchLng) {
         super(host);
         this.physicalStId = physicalStId;
         this.stationName = stationName == null ? "" : stationName;
+        this.detailName = this.stationName;
         this.cityId = cityId;
+        this.searchStationId = searchStationId;
+        this.searchLat = searchLat;
+        this.searchLng = searchLng;
     }
 
     @Override
@@ -58,19 +77,43 @@ public class StationScreen extends Screen {
 
     @Override
     public void onResume() {
+        visible = true;
         load();
+    }
+
+    @Override
+    public void onPause() {
+        visible = false;
     }
 
     private void load() {
         if (loading) return;
         loading = true;
-        app.run(() -> app.api.stationDetail(physicalStId, stationName, cityId), detail -> {
+        subtitle.setText("正在加载经过本站的线路…");
+        if (physicalStId.isEmpty() && !searchStationId.isEmpty()) {
+            app.run(() -> app.api.nearStations(searchLat, searchLng, cityId).findByStationId(searchStationId), station -> {
+                loading = false;
+                if (station == null) {
+                    subtitle.setText("找不到该公交站的站台信息");
+                    return;
+                }
+                physicalStId = station.physicalStId;
+                if (!station.sn.isEmpty()) detailName = station.sn;
+                if (visible) load();
+            }, this::loadFailed);
+            return;
+        }
+        final String id = physicalStId;
+        final String name = detailName;
+        app.run(() -> app.api.stationDetail(id, name, cityId), detail -> {
             loading = false;
             render(detail);
-        }, error -> {
-            loading = false;
-            subtitle.setText("加载失败：" + (error.getMessage() == null ? "未知错误" : error.getMessage()));
-        });
+        }, this::loadFailed);
+    }
+
+    private void loadFailed(Exception error) {
+        loading = false;
+        subtitle.setText("加载失败：" + (error.getMessage() == null ? "未知错误" : error.getMessage()));
     }
 
     private void render(Models.StationDetail detail) {

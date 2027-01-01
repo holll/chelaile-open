@@ -1,4 +1,8 @@
-# Web 端 / PWA 使用与部署
+# Web/PWA 原 TypeScript 后端说明（历史）
+
+> 本文存档上游 [PR #6](https://github.com/Lumorian/chelaile-open/pull/6) 的早期 Web/PWA 实现。下文功能、配置、接口与回归记录均属当时版本，不适用于当前 Go/Gin 网关。现行运行与部署请看 [Go 网关运行与部署](08-Go网关.md)。
+
+该版本曾内置演示数据；当前 Web/PWA 已移除演示开关与样例，公交数据来自同源网关。断网只能打开应用外壳，不能查询公交数据。
 
 Web 端是面向 **iPhone / iOS Safari** 的正式使用形态：不依赖 Mac 或开发者账号，直接由 BFF 托管静态页面，并可通过“添加到主屏幕”作为 PWA 使用。
 
@@ -26,22 +30,7 @@ Web 端是面向 **iPhone / iOS Safari** 的正式使用形态：不依赖 Mac �
   - 设置页支持“安装到主屏幕”提示（支持 `beforeinstallprompt` 的浏览器）。
   - 保持屏幕常亮：使用 Screen Wake Lock，仅前台生效、浏览器支持有限。
 
-## 本地运行
-
-要求 **Node.js >= 22**（服务端直接运行 TypeScript）。
-
-```bash
-npm install
-npm run build
-npm start
-```
-
-默认监听 `http://127.0.0.1:8787`，同一进程同时提供 API 和构建后的前端静态资源。开发时可分别运行：
-
-```bash
-npm run dev:server   # BFF，默认 8787
-npm run dev          # Vite，默认另一个端口
-```
+## 旧服务配置（历史）
 
 ### 环境变量
 
@@ -79,56 +68,7 @@ npm run dev          # Vite，默认另一个端口
 - 任何新的 iPhone 设备或清除站点数据后，需要重新开启通知并重新添加提醒。
 - 定位需要浏览器授权；拒绝定位后仍可在设置页手动输入经纬度。
 
-## VPS 部署示例
-
-推荐结构：Nginx 终止 HTTPS → 反代到本机 `127.0.0.1:8787` 的 Node 服务。
-
-### 1. 构建并启动服务
-
-```bash
-npm install
-npm run build
-PORT=8787 HOST=127.0.0.1 \
-CHELAILE_DATA_DIR=/var/lib/chelaile/data \
-CHELAILE_ALLOWED_ORIGINS=https://bus.example.com \
-CHELAILE_TRUST_PROXY=1 \
-VAPID_SUBJECT=mailto:you@example.com \
-node packages/server/src/index.ts
-```
-
-使用 systemd 托管时，把以上命令写入 `ExecStart`，并确保工作目录为仓库根目录、数据目录对运行用户可写。
-
-### 2. Nginx 反向代理
-
-```nginx
-server {
-    listen 443 ssl http2;
-    server_name bus.example.com;
-
-    ssl_certificate     /etc/letsencrypt/live/bus.example.com/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/bus.example.com/privkey.pem;
-
-    location / {
-        proxy_pass http://127.0.0.1:8787;
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-    }
-}
-```
-
-证书可使用 Let's Encrypt / Certbot。不要把 `8787` 直接暴露到公网，也不要使用自签证书——iOS 会拒绝非受信任证书下的 Service Worker 和 Web Push。
-
-### 3. 升级
-
-```bash
-git pull
-npm install
-npm run build
-# 重启服务（systemd: systemctl restart chelaile）
-```
-
-### 4. 安全提醒
+## 旧服务的安全设计（历史）
 
 - 提醒、推送测试与订阅轮换接口需要 `Authorization: Bearer <token>`；首次打开页面自动调用 `POST /api/client/register` 获取服务端签发的 `clientId` 与签名 token，token 仅存于浏览器本地，服务端通过 HMAC 校验归属。token 过期时客户端优先带原 token 调用 `POST /api/client/refresh` 换取同 `clientId` 的新 token（允许 180 天内过期的旧 token 刷新）。支持 Web Locks 且可使用共享存储时，同源页面会串行注册和刷新，获得锁后复用其他页面已写入的凭证。缺少 Web Locks 时仅合并本页的并发请求。只有刷新接口明确返回 401/403（凭证失效）才清除本地凭证并重新注册，遇到 429、5xx、超时或网络异常会保留原凭证，避免丢失原 `clientId` 下的提醒归属。
 - 推送订阅端点在服务端校验：仅允许常见推送服务白名单（FCM、Mozilla、Apple、Windows WNS）的 HTTPS 443 端点，拒绝内嵌凭证与任意主机；发起推送时禁用自动重定向，避免 SSRF/请求滥用。`/api/push/test` 不再回显上游或订阅状态细节。
@@ -155,13 +95,7 @@ npm run build
   - `POST /api/push/refresh-subscription`（需鉴权）：更新浏览器订阅（`oldEndpoint` 可限定旧端点，`subscription.version` 为正安全整数，服务端仅使用已确认的最新版本迁移提醒，旧版本和无版本请求不能回滚订阅）；
   - `POST /api/push/test`（需鉴权）：用测试通知验证订阅是否可用；失败时不回显上游/订阅状态细节。
 
-## 验证命令
-
-```bash
-npm run build
-node --test tests/reminders.test.ts
-npm test
-```
+## 旧实现的验证覆盖（历史）
 
 测试覆盖：提醒判定与输入校验、存储持久化/去重（含跨城市同线路 ID）/全局上限/状态变更落盘、重试与过期、VAPID 密钥与半配置校验、并发首次生成 auth/VAPID 密钥的原子发布与一致性、Web Push 加密发送与端点白名单/重定向防护、非韶关线路详情 App `timeTable` 回退与 `state=-5` 保留、HTTP 鉴权/token 过期与宽限刷新/限流（独立 bucket、fail-closed 容量、按窗口计算 `Retry-After`、清理节流、多层 XFF、429）/CORS 白名单与预检 `Vary: Origin`/日志脱敏/订阅轮换（仅 active 未过期）/推送测试不回显/畸形 URI 返回 400/静态资源 404 与 SPA 回退区分、线路详情缓存 key 区分城市与方向且不包含经纬度并剔除上游依赖坐标的距离字段、API 客户端瞬断保留凭证与并发 401 刷新合并、Service Worker 无页面时自行恢复订阅/401 刷新 token 并沿用新 token 重试/刷新后仍 401 不循环/失败保留 pending 不重复退避/`PUSH_REFRESH_SYNCED` 事务内按端点和密钥精确清理/成功同步后 CAS 清理不覆盖并发新轮换/activate 不阻塞且正确处理缓存与缺失 `index.html`。
 
@@ -180,4 +114,3 @@ npm test
 - Service Worker 缓存版本由构建产物哈希决定；正常情况下新版本会自动接管并清理旧缓存，如遇旧缓存异常可在系统设置中清除站点数据。
 - 当前 Web 端仅支持线路方向 0（与现有页面实现一致）。
 - 定位精度由浏览器决定，室内或拒绝授权时提示可能不准确。
-

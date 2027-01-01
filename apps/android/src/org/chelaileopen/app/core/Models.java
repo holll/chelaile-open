@@ -509,6 +509,15 @@ public final class Models {
     public static final class NearStations {
         public List<NearStation> stations = new ArrayList<>();
 
+        /** 只按站点 ID 匹配；同名或更近的站台不一定是搜索结果所指的站。 */
+        public NearStation findByStationId(String stationId) {
+            if (stationId == null || stationId.isEmpty()) return null;
+            for (NearStation station : stations) {
+                if (stationId.equals(station.sId) && !station.physicalStId.isEmpty()) return station;
+            }
+            return null;
+        }
+
         public static NearStations from(JSONObject o) {
             NearStations n = new NearStations();
             if (o == null) return n;

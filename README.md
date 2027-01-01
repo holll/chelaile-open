@@ -6,7 +6,7 @@
 
 本项目为独立实现的逆向学习项目，与任何相关公司、应用开发者或服务运营方均无关联。使用本项目可能违反相关服务条款或适用法律法规，由此产生的任何风险、损失或法律纠纷均由使用者自行承担，与作者无关。
 
-本项目不包含原应用的二进制文件、源代码、广告、账号系统或统计 SDK；仓库内 APK 仅为技术验证与学习交流产物，请于下载后 24 小时内自行删除。
+本项目不包含原应用的二进制文件、源代码、广告、账号系统或统计 SDK。Web 账号是本项目部署实例自己的账号，不连接原应用的账号系统。仓库内 APK 仅为技术验证与学习交流产物，请于下载后 24 小时内自行删除。
 
 > 一个从 APK 逆向出发、完全独立实现的开源实时公交 Android 客户端。
 >
@@ -19,7 +19,7 @@
   <img alt="android" src="https://img.shields.io/badge/Android-7.0%2B-3DDC84.svg" />
   <img alt="web pwa" src="https://img.shields.io/badge/Web-PWA-5A67D8.svg" />
   <img alt="version" src="https://img.shields.io/badge/version-0.3.2-3B82F6.svg" />
-  <img alt="dependencies" src="https://img.shields.io/badge/runtime%20deps-0-brightgreen.svg" />
+  <img alt="Android runtime dependencies" src="https://img.shields.io/badge/runtime%20deps-0-brightgreen.svg" />
 </p>
 
 ---
@@ -31,13 +31,15 @@
 交付形态有两端：
 
 - **Android APK**：无 Gradle、无 AndroidX、无 Kotlin、无第三方运行时依赖，一个约 82 KB 的 APK 直接调用线上网关；
-- **Web 端 / PWA**：手机浏览器优先，支持 iOS Safari“添加到主屏幕”、持久化定位与使用状态、服务端 Web Push 后台到站提醒，无需 Mac 或开发者账号即可发布。
+- **Web 端 / PWA**：Go/Gin 同源托管页面与 `/api`，保留手机端界面、离线外壳、浏览器本地状态；默认使用 chelaile 真实数据源，公交查询需要网络。
 
-Android 端提供附近线路、搜索、线路详情、发车时刻表、换向、收藏、上下车提醒、本机历史到站；Web 端提供同类核心实时公交功能与提醒。两端均无广告、无登录、无埋点。
+Android 端提供附近线路、搜索、线路详情、发车时刻表、换向、收藏、上下车提醒、本机历史到站；Web 端提供同类核心实时公交功能与提醒。两端均无广告、无埋点。Android 客户端独立运行，无需登录；Web 与 Go 网关的公交、健康检查和推送接口必须登录本部署实例的账号。
 
-TypeScript protocol/server/web 现同时作为 Web 端的协议层、BFF 与前端实现；CLI 仍用于协议研究与抓包对照。
+Web 页面使用浏览器直接执行的本地 ES modules，无前端构建步骤。Go/Gin 同源提供页面与 API，默认以 `chelaile` 模式接入现有真实数据源，也可设置 `CHELAILE_DATA_MODE=authorized` 和 `CHELAILE_DATA_URL` 改用明确授权的数据服务。
 
 ## 功能
+
+下表为 Android 功能；两端的实际覆盖范围见[主分支能力对照](docs/09-主分支能力对照.md)。
 
 | 功能 | 说明 |
 | --- | --- |
@@ -165,21 +167,24 @@ APK 使用仓库内的 debug keystore 签名，只适合本地测试。正式分
 
 适合没有 Mac / 开发者账号的 iPhone 用户，也支持 Android 浏览器：
 
-- 浏览器 / PWA 界面：附近线路、搜索、线路详情、收藏、定位与城市切换、设置；
-- 记住用户状态：城市、定位、收藏、上次页面、搜索与提醒保存在 `localStorage`，再次打开无需重新定位；
-- 上下车提醒：服务端每 15 秒检查并发送 Web Push（非韶关城市自动回退 App 明文实时接口），浏览器前台时本地每 15 秒检查作为兜底；Service Worker 在无页面打开时也能恢复轮换后的推送订阅；
-- 安全：客户端 token 鉴权、推送端点白名单与禁重定向、写接口限流、全局/单客户端提醒数量上限、访问日志脱敏；
-- PWA 能力：主屏幕安装、离线应用外壳、主屏幕快捷方式、屏幕常亮（前台）。
+- 浏览器 / PWA 界面：附近线路和方向、线路与附近站名搜索、线路和站台详情、收藏、定位与城市切换、可调页面刷新；
+- 定位与隐私：点击定位按钮才向浏览器请求定位，拒绝后可手动选城。精确坐标只留在当前页面内存，仅反查城市或查询附近时发给同源 API。收藏和前台提醒按账号保存在当前浏览器，不跨设备同步，也不会自动导入旧版共享状态；
+- 上下车提醒：有实时数据时可使用前台提醒；后台 Web Push 需要另配受信提醒服务。每个浏览器安装只能为一个账号开启后台推送，且须有匹配的有效会话才显示通知。其他账号可用前台提醒或单独的浏览器配置，旧版推送凭据和订阅不会自动继承；
+- PWA 能力：主屏幕安装、主屏幕快捷方式、屏幕常亮（前台）。断网重新打开时仅显示登录外壳；公交界面须在线验证会话，API 响应不缓存到浏览器。
 
-快速运行（Node.js >= 22）：
+快速运行（Go 1.26+，使用 Bash）：
 
 ```bash
-npm install
-npm run build
-npm start
+mkdir -p dist
+CGO_ENABLED=0 go build -trimpath -o dist/chelaile ./cmd/chelaile
+cd dist
+./chelaile admin-create admin  # 在终端输入并确认密码，不回显
+./chelaile
 ```
 
-默认访问 `http://127.0.0.1:8787`。**PWA 与通知需要 HTTPS**，iPhone 请通过部署到 HTTPS 的站点打开，并在 Safari 中“添加到主屏幕”后到设置页开启通知。完整部署、VPS / Nginx 示例、环境变量与 iOS 限制见 [docs/07-web-pwa.md](docs/07-web-pwa.md)。
+初始化和启动使用同一个 `CHELAILE_AUTH_DB`（默认是当前工作目录的 `chelaile-accounts.db`）。账户库的父目录须私有且可写；没有管理员时服务拒绝启动。打开 `http://127.0.0.1:8787/`，用初始化的管理员登录。其他用户通过管理员在「设置 → 账号」生成的链接注册；链接 24 小时有效，仅可成功注册一次。
+
+默认 `chelaile` 模式会访问真实公交数据源；要使用外部授权数据服务，设置 `CHELAILE_DATA_MODE=authorized` 和 `CHELAILE_DATA_URL`。本地验证先配置回环合成数据桩，不要直接连接真实源。线上使用同源 HTTPS；若由反向代理终止 TLS，设置 `CHELAILE_PUBLIC_ORIGIN` 为实际 HTTPS 源，不暴露内部明文 HTTP。若需直接调试工作树中的静态文件，可在仓库根目录设置 `CHELAILE_WEB_DIR=apps/web/static`。用法及测试步骤见 [Go 网关运行与部署](docs/08-Go网关.md)。
 
 ## 横向时间轴与蓝点
 
@@ -199,20 +204,19 @@ npm start
 4. **搜索是客户端过滤**：服务端 encryptedNSearch 参数未逆清；首次需下载整城线路表，北京约 1.5 MB。
 5. **时刻表并非所有线路都有**：只有 lineDetail.depTable=1 的线路才请求 depTimeTable。
 6. **历史到站只在本机**：公开接口不提供历史到站；本机记录依赖多次打开线路页，样本少时只显示「还没有记录」。
-7. **提醒可靠性受系统限制**：Android 端依赖前台服务轮询，轮询间隔 20 秒；Web 端由服务端每 15 秒检查并发送 Web Push，前台另有本地 15 秒兜底。iOS 需 16.4+ 且必须添加到主屏幕，后台推送仍受系统省电策略影响，无法保证必达。
-8. **未实现**：地图选站、地铁换乘、账号登录、支付、广告、语音搜索。
+7. **提醒可靠性受系统限制**：Android 端依赖前台服务轮询，轮询间隔 20 秒；Web 端前台可每 15 秒检查有实时数据的线路；后台需单独的提醒服务。iOS 需 16.4+ 且必须添加到主屏幕，后台推送仍受系统省电策略影响，无法保证必达。
+8. **未实现**：地图选站、地铁换乘、上游公交服务账号登录、支付、广告、语音搜索。
 9. **路线推荐只做直达**：按起点附近线路与完整站序匹配上/下车站，暂不做一次换乘；无直达时会明确提示「没有找到直达方案」。
 10. **接口可能随时变更**：本项目只做学习研究，不保证长期可用。
 
 ## 仓库结构
 
     apps/android/       主交付物：Android 客户端
-    packages/protocol/  TypeScript 协议库（协议对照与测试用）
-    packages/server/    BFF：代理协议接口、托管 Web 静态资源、Web Push 提醒
-    apps/web/           React Web / PWA 客户端（iOS 与手机浏览器使用）
-    apps/cli/           命令行客户端（调试用）
+    cmd/chelaile/       Go/Gin 启动入口
+    internal/           网关路由、公共数据源接口与 Web 静态托管
+    apps/web/static/    无构建的 Web / PWA 源码（由 Go 直接内嵌）
     docs/               逆向报告、协议、架构、Android 说明、合规
-    tests/              协议单元测试与线上联调
+    tests/              Android 回归测试与离线夹具（Go 测试随包放置）
 
 ## 文档
 
@@ -220,11 +224,12 @@ npm start
 | --- | --- |
 | [docs/01-逆向分析报告.md](docs/01-逆向分析报告.md) | APK 结构、SecNeo 加固、字符串池取证、接口面与加密定位 |
 | [docs/02-协议参考.md](docs/02-协议参考.md) | 端点、参数、响应、加密签名、错误码、curl 示例 |
-| [docs/03-架构与实现.md](docs/03-架构与实现.md) | TypeScript 协议层/BFF/Web 的架构与数据流 |
+| [docs/03-架构与实现.md](docs/03-架构与实现.md) | 当前架构导览与早期 Web 研究栈的历史记录 |
 | [docs/04-合规与免责.md](docs/04-合规与免责.md) | 法律边界、抓取频率、数据归属、侵权处理 |
 | [docs/05-路线图与已知问题.md](docs/05-路线图与已知问题.md) | Android 0.3.2 状态、已知问题与后续计划 |
 | [docs/06-Android客户端.md](docs/06-Android客户端.md) | Android 架构、构建、协议、时间轴/时刻表/提醒/坐标、验证清单 |
-| [docs/07-web-pwa.md](docs/07-web-pwa.md) | Web / PWA 功能、本地运行、HTTPS 与 VPS 部署、iOS 通知限制、提醒接口 |
+| [Go 网关](docs/08-Go网关.md) | 同源部署、单文件构建、授权数据源与推送 API |
+| [Web/PWA PR 历史说明](docs/07-web-pwa.md) | 原 TypeScript BFF 行为与浏览器提醒设计参考 |
 
 ## 合规与免责
 
